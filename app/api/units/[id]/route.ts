@@ -1,26 +1,164 @@
 
-import { createMasterAPI } from "@/lib/master-api";
-
-const api = createMasterAPI("unit");
+import { NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
+import { getSession } from "@/lib/session";
+import { z } from "zod";
 
 type Context = {
   params: Promise<{ id: string }>;
 };
 
-export async function PUT(
+const unitSchema = z.object({
+  unitId: z.number().int().positive(),
+  conversion: z.number().int().positive(),
+  sellingPrice: z.number().finite().nonnegative(),
+  shopeePrice: z.number().finite().nonnegative(),
+  barcode: z.string().trim().optional(),
+});
+
+export async function GET(
   request: Request,
   { params }: Context
 ) {
-  const { id } = await params;
+  try {
+    if (!(await getSession())) {
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
 
-  return api.PUT(request, Number(id));
+    const { id } = await params;
+    const productId = Number(id);
+
+    if (!Number.isInteger(productId) || productId <= 0) {
+      return NextResponse.json(
+        { message: "ID tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const units = await prisma.productUnit.findMany({
+      where: { productId },
+      include: {
+        unit: true,
+      },
+      orderBy: {
+        conversion: "asc",
+      },
+    });
+
+    return NextResponse.json(units);
+  } catch (error) {
+    console.error(error);
+
+    return NextResponse.json(
+      { message: "Gagal mengambil satuan barang" },
+      { status: 500 }
+    );
+  }
 }
 
-export async function DELETE(
+export async function POST(
   request: Request,
   { params }: Context
 ) {
-  const { id } = await params;
+  try {
+    if (!(await getSession())) {
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
 
-  return api.DELETE(Number(id));
+    const { id } = await params;
+    const productId = Number(id);
+
+    if (!Number.isInteger(productId) || productId <= 0) {
+      return NextResponse.json(
+        { message: "ID tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const parsed = unitSchema.safeParse(
+      await request.json()
+    );
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { message: "Data satuan tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+    });
+
+    if (!product) {
+      return NextResponse.json(
+        { message: "Barang tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    const data = parsed.data;
+
+    if (data.unitId === product.baseUnitId) {
+      return NextResponse.json(
+        { message: "Satuan dasar tidak perlu ditambahkan kembali" },
+        { status: 400 }
+      );
+    }
+
+    const unit = await prisma.unit.findUnique({
+      where: { id: data.unitId },
+    });
+
+    if (!unit) {
+      return NextResponse.json(
+        { message: "Satuan tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    const result = await prisma.productUnit.upsert({
+      where: {
+        productId_unitId: {
+          productId,
+          unitId: data.unitId,
+        },
+      },
+      update: {
+        conversion: data.conversion,
+        sellingPrice: data.sellingPrice,
+        shopeePrice: data.shopeePrice,
+        barcode: data.barcode || null,
+      },
+      create: {
+        productId,
+        unitId: data.unitId,
+        conversion: data.conversion,
+        sellingPrice: data.sellingPrice,
+        shopeePrice: data.shopeePrice,
+        barcode: data.barcode || null,
+      },
+      include: {
+        unit: true,
+      },
+    });
+
+    return NextResponse.json({
+      message: "Satuan berhasil disimpan",
+      data: result,
+    });
+  } catch (error) {
+    console.error(error);
+
+    return NextResponse.json(
+      { message: "Gagal menyimpan satuan barang" },
+      { status: 500 }
+    );
+  }
 }
