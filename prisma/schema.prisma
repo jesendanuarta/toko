@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum SalesChannel {
+  OFFLINE
+  SHOPEE
+}
+
+enum StockType {
+  IN
+  OUT
+  ADJUSTMENT
+  RETURN
+}
+
+enum SaleStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  RETURNED
+}
+
+// AKUN PENGGUNA
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(STAFF)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sales     Sale[]
+  purchases Purchase[]
+  movements StockMovement[]
+}
+
+// KATEGORI BARANG
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  products Product[]
+}
+
+// SATUAN BARANG
+
+model Unit {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  products     Product[]
+  productUnits ProductUnit[]
+}
+
+// DATA BARANG
+
+model Product {
+  id          Int     @id @default(autoincrement())
+  sku         String  @unique
+  barcode     String? @unique
+  name        String
+  description String?
+  imageUrl    String?
+
+  categoryId Int
+  baseUnitId Int
+
+  stock        Int @default(0)
+  minimumStock Int @default(5)
+
+  costPrice    Decimal @default(0) @db.Decimal(18, 2)
+  sellingPrice Decimal @default(0) @db.Decimal(18, 2)
+  shopeePrice  Decimal @default(0) @db.Decimal(18, 2)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  category Category @relation(fields: [categoryId], references: [id])
+  baseUnit Unit     @relation(fields: [baseUnitId], references: [id])
+
+  units         ProductUnit[]
+  movements     StockMovement[]
+  purchaseItems PurchaseItem[]
+  saleItems     SaleItem[]
+
+  @@index([name])
+  @@index([categoryId])
+}
+
+// KONVERSI SATUAN
+
+model ProductUnit {
+  id           Int     @id @default(autoincrement())
+  productId    Int
+  unitId       Int
+  conversion   Int
+  barcode      String? @unique
+  sellingPrice Decimal @default(0) @db.Decimal(18, 2)
+  shopeePrice  Decimal @default(0) @db.Decimal(18, 2)
+
+  product Product @relation(fields: [productId], references: [id])
+  unit    Unit    @relation(fields: [unitId], references: [id])
+
+  @@unique([productId, unitId])
+}
+
+// SUPPLIER
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchases Purchase[]
+}
+
+// PEMBELIAN BARANG
+
+model Purchase {
+  id            Int      @id @default(autoincrement())
+  invoiceNumber String   @unique
+  supplierId    Int
+  userId        Int
+  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  items PurchaseItem[]
+}
+
+// DETAIL PEMBELIAN
+
+model PurchaseItem {
+  id           Int     @id @default(autoincrement())
+  purchaseId   Int
+  productId    Int
+  unitName     String
+  quantity     Int
+  conversion   Int     @default(1)
+  baseQuantity Int
+  price        Decimal @db.Decimal(18, 2)
+  subtotal     Decimal @db.Decimal(18, 2)
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id])
+  product  Product  @relation(fields: [productId], references: [id])
+}
+
+// PENJUALAN OFFLINE DAN SHOPEE
+
+model Sale {
+  id            Int          @id @default(autoincrement())
+  invoiceNumber String       @unique
+  orderNumber   String?      @unique
+  channel       SalesChannel @default(OFFLINE)
+  status        SaleStatus   @default(PENDING)
+
+  customerName String?
+  userId       Int
+
+  subtotal   Decimal @default(0) @db.Decimal(18, 2)
+  discount   Decimal @default(0) @db.Decimal(18, 2)
+  adminFee   Decimal @default(0) @db.Decimal(18, 2)
+  serviceFee Decimal @default(0) @db.Decimal(18, 2)
+  otherFee   Decimal @default(0) @db.Decimal(18, 2)
+
+  totalAmount Decimal @default(0) @db.Decimal(18, 2)
+  totalCost   Decimal @default(0) @db.Decimal(18, 2)
+  netProfit   Decimal @default(0) @db.Decimal(18, 2)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id])
+  items SaleItem[]
+
+  @@index([channel, createdAt])
+}
+
+// DETAIL PENJUALAN
+
+model SaleItem {
+  id           Int     @id @default(autoincrement())
+  saleId       Int
+  productId    Int
+  unitName     String
+  quantity     Int
+  conversion   Int     @default(1)
+  baseQuantity Int
+  costPrice    Decimal @db.Decimal(18, 2)
+  sellingPrice Decimal @db.Decimal(18, 2)
+  subtotal     Decimal @db.Decimal(18, 2)
+
+  sale    Sale    @relation(fields: [saleId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+}
+
+// RIWAYAT PERUBAHAN STOK
+
+model StockMovement {
+  id          Int       @id @default(autoincrement())
+  productId   Int
+  userId      Int
+  type        StockType
+  quantity    Int
+  stockBefore Int
+  stockAfter  Int
+  reference   String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([productId, createdAt])
+}
