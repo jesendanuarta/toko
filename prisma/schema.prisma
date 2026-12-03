@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -70,26 +71,26 @@ model Unit {
 // DATA BARANG
 
 model Product {
-  id          Int     @id @default(autoincrement())
-  sku         String  @unique
-  barcode     String? @unique
-  name        String
-  description String?
-  imageUrl    String?
+  id           Int      @id @default(autoincrement())
+  sku          String   @unique
+  barcode      String?  @unique
+  name         String
+  description  String?
+  imageUrl     String?
 
-  categoryId Int
-  baseUnitId Int
+  categoryId   Int
+  baseUnitId   Int
 
-  stock        Int @default(0)
-  minimumStock Int @default(5)
+  stock        Int      @default(0)
+  minimumStock Int      @default(5)
 
-  costPrice    Decimal @default(0) @db.Decimal(18, 2)
-  sellingPrice Decimal @default(0) @db.Decimal(18, 2)
-  shopeePrice  Decimal @default(0) @db.Decimal(18, 2)
+  costPrice    Decimal  @default(0) @db.Decimal(18, 2)
+  sellingPrice Decimal  @default(0) @db.Decimal(18, 2)
+  shopeePrice  Decimal  @default(0) @db.Decimal(18, 2)
 
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   category Category @relation(fields: [categoryId], references: [id])
   baseUnit Unit     @relation(fields: [baseUnitId], references: [id])
@@ -177,22 +178,22 @@ model Sale {
   channel       SalesChannel @default(OFFLINE)
   status        SaleStatus   @default(PENDING)
 
-  customerName String?
-  userId       Int
+  customerName  String?
+  userId        Int
 
-  subtotal   Decimal @default(0) @db.Decimal(18, 2)
-  discount   Decimal @default(0) @db.Decimal(18, 2)
-  adminFee   Decimal @default(0) @db.Decimal(18, 2)
-  serviceFee Decimal @default(0) @db.Decimal(18, 2)
-  otherFee   Decimal @default(0) @db.Decimal(18, 2)
+  subtotal      Decimal @default(0) @db.Decimal(18, 2)
+  discount      Decimal @default(0) @db.Decimal(18, 2)
+  adminFee      Decimal @default(0) @db.Decimal(18, 2)
+  serviceFee    Decimal @default(0) @db.Decimal(18, 2)
+  otherFee      Decimal @default(0) @db.Decimal(18, 2)
 
-  totalAmount Decimal @default(0) @db.Decimal(18, 2)
-  totalCost   Decimal @default(0) @db.Decimal(18, 2)
-  netProfit   Decimal @default(0) @db.Decimal(18, 2)
+  totalAmount   Decimal @default(0) @db.Decimal(18, 2)
+  totalCost     Decimal @default(0) @db.Decimal(18, 2)
+  netProfit     Decimal @default(0) @db.Decimal(18, 2)
 
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   user  User       @relation(fields: [userId], references: [id])
   items SaleItem[]

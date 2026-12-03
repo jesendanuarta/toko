@@ -119,9 +119,13 @@ export default function ProductsPage() {
     }
   }, []);
 
-  useEffect(() => {
+useEffect(() => {
+  const timer = setTimeout(() => {
     void loadData();
-  }, [loadData]);
+  }, 0);
+
+  return () => clearTimeout(timer);
+}, [loadData]);
 
   const filteredProducts = products.filter((product) => {
     const keyword = search.toLowerCase().trim();
