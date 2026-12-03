@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -6,7 +5,10 @@ import {
   useEffect,
   useCallback,
   type FormEvent,
+  
 } from "react";
+
+import Link from "next/link";
 
 import {
   Package,
@@ -20,6 +22,7 @@ import {
   TriangleAlert,
   LoaderCircle,
   ShoppingBag,
+  Boxes,
 } from "lucide-react";
 
 type MasterData = {
@@ -550,6 +553,14 @@ useEffect(() => {
 
                       <td className="px-4 py-4">
                         <div className="flex gap-2">
+                          <Link
+                            href={`/products/${product.id}/units`}
+                            title="Kelola Satuan"
+                            aria-label={`Kelola satuan ${product.name}`}
+                            className="rounded-lg bg-green-50 p-2 text-green-600 hover:bg-green-100"
+                          >
+                            <Boxes size={17} />
+                          </Link>
                           <button
                             onClick={() =>
                               openEditModal(product)
@@ -656,6 +667,13 @@ useEffect(() => {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href={`/products/${product.id}/units`}
+                      className="col-span-2 flex items-center justify-center gap-2 rounded-lg bg-green-50 py-2.5 text-sm font-medium text-green-600 hover:bg-green-100"
+                    >
+                      <Boxes size={16} />
+                      Kelola Satuan
+                    </Link>
                     <button
                       onClick={() => openEditModal(product)}
                       className="flex items-center justify-center gap-2 rounded-lg bg-blue-50 py-2.5 text-sm font-medium text-blue-600"
