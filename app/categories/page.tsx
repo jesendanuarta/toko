@@ -1,4 +1,3 @@
-
 import MasterDataPage from "@/components/MasterDataPage";
 
 export default function CategoriesPage() {
