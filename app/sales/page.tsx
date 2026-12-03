@@ -25,7 +25,13 @@ import {
   Printer,
   Eye,
   X,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
+
+// ==============================
+// TYPE DATA
+// ==============================
 
 type Unit = {
   id: number;
@@ -38,8 +44,9 @@ type Product = {
   sku: string;
   barcode: string | null;
   stock: number;
-  sellingPrice: string | number;
   costPrice: string | number;
+  sellingPrice: string | number;
+  shopeePrice: string | number;
   baseUnitId: number;
   baseUnit: Unit;
   isActive: boolean;
@@ -49,6 +56,7 @@ type ProductUnit = {
   unitId: number;
   conversion: number;
   sellingPrice: string | number;
+  shopeePrice: string | number;
   barcode: string | null;
   unit: Unit;
 };
@@ -58,6 +66,7 @@ type UnitOption = {
   name: string;
   conversion: number;
   price: number;
+  shopeePrice: number;
   barcode: string | null;
 };
 
@@ -67,6 +76,8 @@ type CartItem = {
   unitId: number;
   quantity: number;
   units: UnitOption[];
+  useSpecialPrice: boolean;
+  specialPrice: string;
 };
 
 type SaleItem = {
@@ -112,6 +123,10 @@ type Payment = {
   change: number;
 };
 
+// ==============================
+// HELPER
+// ==============================
+
 function rupiah(value: string | number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -133,10 +148,32 @@ function toCents(value: string | number) {
   return Math.round(Number(value) * 100);
 }
 
+function getItemUnit(item: CartItem) {
+  return item.units.find(
+    (unit) => unit.id === item.unitId
+  );
+}
+
+function getItemPrice(item: CartItem) {
+  if (item.useSpecialPrice) {
+    return Number(item.specialPrice || 0);
+  }
+
+  return Number(getItemUnit(item)?.price || 0);
+}
+
 const inputClass =
   "w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
+const cardClass =
+  "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+
+// ==============================
+// HALAMAN KASIR
+// ==============================
+
 export default function SalesPage() {
+
   const [products, setProducts] =
     useState<Product[]>([]);
 
@@ -149,7 +186,8 @@ export default function SalesPage() {
   const [cart, setCart] =
     useState<CartItem[]>([]);
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] =
+    useState("");
 
   const [historySearch, setHistorySearch] =
     useState("");
@@ -195,7 +233,11 @@ export default function SalesPage() {
 
   const busyRef = useRef(false);
 
-  // AMBIL DATA
+  const disabled = adding || saving;
+
+  // ==============================
+  // LOAD DATA
+  // ==============================
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -234,6 +276,7 @@ export default function SalesPage() {
       );
 
       setSales(saleData);
+
       setUnitCache({});
 
     } catch {
@@ -251,11 +294,14 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, [loadData]);
 
-  // AMBIL KONVERSI SATUAN
+  // ==============================
+  // AMBIL SATUAN BARANG
+  // ==============================
 
   async function getProductUnits(
     product: Product
   ): Promise<UnitOption[]> {
+
     if (unitCache[product.id]) {
       return unitCache[product.id];
     }
@@ -282,6 +328,7 @@ export default function SalesPage() {
         name: product.baseUnit.name,
         conversion: 1,
         price: Number(product.sellingPrice),
+        shopeePrice: Number(product.shopeePrice),
         barcode: product.barcode,
       },
 
@@ -290,6 +337,7 @@ export default function SalesPage() {
         name: item.unit.name,
         conversion: item.conversion,
         price: Number(item.sellingPrice),
+        shopeePrice: Number(item.shopeePrice),
         barcode: item.barcode,
       })),
     ];
@@ -302,7 +350,9 @@ export default function SalesPage() {
     return units;
   }
 
-  // HITUNG TOTAL STOK DALAM KERANJANG
+  // ==============================
+  // HITUNG STOK KERANJANG
+  // ==============================
 
   function reservedStock(
     productId: number,
@@ -313,28 +363,35 @@ export default function SalesPage() {
         (item) => item.productId === productId
       )
       .reduce((total, item) => {
-        const unit = item.units.find(
-          (u) => u.id === item.unitId
-        );
+        const unit = getItemUnit(item);
 
         return (
           total +
-          item.quantity * (unit?.conversion || 1)
+          item.quantity *
+            (unit?.conversion || 1)
         );
       }, 0);
   }
 
+  // ==============================
   // VALIDASI KERANJANG
+  // ==============================
 
-  function validateCart(items: CartItem[]) {
+  function validateCart(
+    items: CartItem[],
+    checkPrice = true
+  ) {
+    if (items.length > 100) {
+      return "Maksimal 100 baris barang";
+    }
+
     for (const item of items) {
+
       const product = products.find(
         (p) => p.id === item.productId
       );
 
-      const unit = item.units.find(
-        (u) => u.id === item.unitId
-      );
+      const unit = getItemUnit(item);
 
       if (!product || !unit) {
         return "Barang atau satuan tidak ditemukan";
@@ -349,10 +406,10 @@ export default function SalesPage() {
       }
 
       if (
-        !Number.isFinite(unit.price) ||
-        unit.price <= 0
+        !Number.isInteger(unit.conversion) ||
+        unit.conversion <= 0
       ) {
-        return `Harga jual ${product.name} belum diatur`;
+        return "Konversi satuan tidak valid";
       }
 
       if (
@@ -361,22 +418,40 @@ export default function SalesPage() {
       ) {
         return `Stok ${product.name} tidak cukup`;
       }
+
+      if (checkPrice) {
+
+        const actualPrice = getItemPrice(item);
+
+        if (
+          !Number.isFinite(actualPrice) ||
+          actualPrice <= 0 ||
+          actualPrice > 1000000000000 ||
+          toCents(actualPrice) <= 0
+        ) {
+          return `Harga jual ${product.name} tidak valid`;
+        }
+      }
     }
 
     return "";
   }
 
-  // MASUKKAN BARANG KE KERANJANG
+  // ==============================
+  // TAMBAH BARANG
+  // ==============================
 
   function insertProduct(
     product: Product,
     units: UnitOption[],
     unitId: number
   ) {
+
     const existing = cart.find(
       (item) =>
         item.productId === product.id &&
-        item.unitId === unitId
+        item.unitId === unitId &&
+        !item.useSpecialPrice
     );
 
     const nextCart = existing
@@ -396,10 +471,13 @@ export default function SalesPage() {
             unitId,
             quantity: 1,
             units,
+            useSpecialPrice: false,
+            specialPrice: "",
           },
         ];
 
-    const validation = validateCart(nextCart);
+    const validation =
+      validateCart(nextCart, false);
 
     if (validation) {
       setError(validation);
@@ -410,33 +488,31 @@ export default function SalesPage() {
     setSearch("");
     setError("");
     setSuccess("");
-
-    searchRef.current?.focus();
   }
 
-  // TAMBAH BARANG
-
   async function addProduct(product: Product) {
-    if (busyRef.current || saving) return;
+
+    if (busyRef.current || disabled) return;
 
     busyRef.current = true;
     setAdding(true);
     setError("");
 
     try {
+
       const units =
         await getProductUnits(product);
 
       const availableUnit = units.find(
         (unit) =>
-          unit.price > 0 &&
           unit.conversion <=
-            product.stock - reservedStock(product.id)
+          product.stock -
+            reservedStock(product.id)
       );
 
       if (!availableUnit) {
         throw new Error(
-          "Stok tidak cukup atau harga jual belum diatur"
+          "Stok barang tidak mencukupi"
         );
       }
 
@@ -447,27 +523,33 @@ export default function SalesPage() {
       );
 
     } catch (err) {
+
       setError(
         err instanceof Error
           ? err.message
           : "Gagal menambahkan barang"
       );
+
     } finally {
+
       setAdding(false);
       busyRef.current = false;
     }
   }
 
-  // SCAN BARCODE DENGAN ENTER
+  // ==============================
+  // SCAN BARCODE
+  // ==============================
 
   async function handleBarcode(
     event: FormEvent<HTMLFormElement>
   ) {
+
     event.preventDefault();
 
     const code = search.trim();
 
-    if (!code || busyRef.current || saving) {
+    if (!code || busyRef.current || disabled) {
       return;
     }
 
@@ -476,80 +558,102 @@ export default function SalesPage() {
     setError("");
 
     try {
-      // CARI BARCODE ATAU SKU SATUAN DASAR
 
-      const baseProduct = products.find(
-        (product) =>
-          product.barcode === code ||
-          product.sku.toLowerCase() ===
-            code.toLowerCase()
-      );
-
-      if (baseProduct) {
-        const units =
-          await getProductUnits(baseProduct);
-
-        insertProduct(
-          baseProduct,
-          units,
-          baseProduct.baseUnitId
-        );
-
-        return;
-      }
-
-      // CARI BARCODE SATUAN KONVERSI
+      const matches: {
+        product: Product;
+        units: UnitOption[];
+        unitId: number;
+      }[] = [];
 
       for (const product of products) {
+
         const units =
           await getProductUnits(product);
 
-        const matchedUnit = units.find(
-          (unit) => unit.barcode === code
-        );
+        for (const unit of units) {
 
-        if (matchedUnit) {
-          insertProduct(
-            product,
-            units,
-            matchedUnit.id
-          );
+          const barcodeMatch =
+            unit.barcode === code;
 
-          return;
+          const skuMatch =
+            unit.id === product.baseUnitId &&
+            product.sku.toLowerCase() ===
+              code.toLowerCase();
+
+          if (barcodeMatch || skuMatch) {
+            matches.push({
+              product,
+              units,
+              unitId: unit.id,
+            });
+          }
         }
       }
 
-      setError("Barcode atau SKU tidak ditemukan");
+      if (matches.length === 0) {
+        throw new Error(
+          "Barcode atau SKU tidak ditemukan"
+        );
+      }
+
+      if (matches.length > 1) {
+        throw new Error(
+          "Barcode atau SKU ganda. Pilih barang secara manual."
+        );
+      }
+
+      const match = matches[0];
+
+      insertProduct(
+        match.product,
+        match.units,
+        match.unitId
+      );
 
     } catch (err) {
+
       setError(
         err instanceof Error
           ? err.message
           : "Gagal membaca barcode"
       );
+
     } finally {
+
       setAdding(false);
       busyRef.current = false;
     }
   }
 
-  // UBAH JUMLAH BARANG
+  // ==============================
+  // UBAH JUMLAH
+  // ==============================
 
   function changeQuantity(
     key: string,
     quantity: number
   ) {
-    if (adding || saving) return;
 
-    if (quantity < 1) return;
+    if (disabled) return;
+
+    if (
+      !Number.isInteger(quantity) ||
+      quantity < 1
+    ) {
+      return;
+    }
 
     const nextCart = cart.map((item) =>
       item.key === key
-        ? { ...item, quantity }
+        ? {
+            ...item,
+            quantity,
+          }
         : item
     );
 
-    const validation = validateCart(nextCart);
+    const validation =
+      validateCart(nextCart, false);
 
     if (validation) {
       setError(validation);
@@ -560,21 +664,30 @@ export default function SalesPage() {
     setError("");
   }
 
+  // ==============================
   // UBAH SATUAN
+  // ==============================
 
   function changeUnit(
     key: string,
     unitId: number
   ) {
-    if (adding || saving) return;
+
+    if (disabled) return;
 
     const nextCart = cart.map((item) =>
       item.key === key
-        ? { ...item, unitId }
+        ? {
+            ...item,
+            unitId,
+            useSpecialPrice: false,
+            specialPrice: "",
+          }
         : item
     );
 
-    const validation = validateCart(nextCart);
+    const validation =
+      validateCart(nextCart, false);
 
     if (validation) {
       setError(validation);
@@ -585,10 +698,72 @@ export default function SalesPage() {
     setError("");
   }
 
+  // ==============================
+  // AKTIFKAN HARGA KHUSUS
+  // ==============================
+
+  function toggleSpecialPrice(
+    key: string,
+    enabled: boolean
+  ) {
+
+    if (disabled) return;
+
+    setCart((previous) =>
+      previous.map((item) => {
+
+        if (item.key !== key) {
+          return item;
+        }
+
+        const unit = getItemUnit(item);
+
+        return {
+          ...item,
+          useSpecialPrice: enabled,
+
+          specialPrice: enabled
+            ? String(unit?.price || "")
+            : "",
+        };
+      })
+    );
+
+    setError("");
+  }
+
+  // ==============================
+  // INPUT HARGA KHUSUS
+  // ==============================
+
+  function updateSpecialPrice(
+    key: string,
+    price: string
+  ) {
+
+    if (disabled) return;
+
+    setCart((previous) =>
+      previous.map((item) =>
+        item.key === key
+          ? {
+              ...item,
+              specialPrice: price,
+            }
+          : item
+      )
+    );
+
+    setError("");
+  }
+
+  // ==============================
   // HAPUS BARANG
+  // ==============================
 
   function removeItem(key: string) {
-    if (adding || saving) return;
+
+    if (disabled) return;
 
     setCart((previous) =>
       previous.filter(
@@ -599,10 +774,33 @@ export default function SalesPage() {
     setError("");
   }
 
+  function resetCart() {
+
+    if (disabled) return;
+
+    if (
+      cart.length > 0 &&
+      !confirm("Kosongkan keranjang?")
+    ) {
+      return;
+    }
+
+    setCart([]);
+    setCustomerName("");
+    setDiscount("0");
+    setReceived("");
+    setNotes("");
+    setError("");
+    setSuccess("");
+  }
+
+  // ==============================
   // PENCARIAN
+  // ==============================
 
   const filteredProducts = products.filter(
     (product) => {
+
       const keyword =
         search.toLowerCase().trim();
 
@@ -624,6 +822,7 @@ export default function SalesPage() {
 
   const filteredSales = sales.filter(
     (sale) => {
+
       const keyword =
         historySearch.toLowerCase().trim();
 
@@ -639,17 +838,34 @@ export default function SalesPage() {
     }
   );
 
-  // HITUNG TOTAL KASIR
+  // ==============================
+  // HITUNG TRANSAKSI
+  // ==============================
 
   const subtotalCents = cart.reduce(
+    (total, item) =>
+      total +
+      toCents(getItemPrice(item)) *
+        item.quantity,
+    0
+  );
+
+  const totalCostCents = cart.reduce(
     (total, item) => {
-      const unit = item.units.find(
-        (u) => u.id === item.unitId
+
+      const product = products.find(
+        (p) => p.id === item.productId
       );
+
+      const unit = getItemUnit(item);
+
+      const costPerUnit =
+        Number(product?.costPrice || 0) *
+        (unit?.conversion || 1);
 
       return (
         total +
-        toCents(unit?.price || 0) *
+        toCents(costPerUnit) *
           item.quantity
       );
     },
@@ -658,23 +874,41 @@ export default function SalesPage() {
 
   const subtotal = subtotalCents / 100;
 
+  const totalCost = totalCostCents / 100;
+
   const discountValue =
     toCents(discount || 0) / 100;
 
   const totalAmount =
     Math.max(
       0,
-      subtotalCents - toCents(discount || 0)
+      subtotalCents -
+        toCents(discount || 0)
     ) / 100;
+
+  const estimatedProfit =
+    totalAmount - totalCost;
 
   const receivedValue =
     toCents(received || 0) / 100;
 
   const change =
-    (toCents(receivedValue) -
-      toCents(totalAmount)) / 100;
+    (
+      toCents(receivedValue) -
+      toCents(totalAmount)
+    ) / 100;
 
-  // STATISTIK PENJUALAN
+  const invalidPrice = cart.some(
+    (item) =>
+      !Number.isFinite(getItemPrice(item)) ||
+      getItemPrice(item) <= 0 ||
+      getItemPrice(item) > 1000000000000 ||
+      toCents(getItemPrice(item)) <= 0
+  );
+
+  // ==============================
+  // STATISTIK
+  // ==============================
 
   const completedSales = sales.filter(
     (sale) => sale.status === "COMPLETED"
@@ -692,12 +926,13 @@ export default function SalesPage() {
     0
   );
 
-  // SIMPAN PENJUALAN
+  // ==============================
+  // CHECKOUT
+  // ==============================
 
   async function handleCheckout() {
-    if (saving || adding || busyRef.current) {
-      return;
-    }
+
+    if (disabled || busyRef.current) return;
 
     setError("");
     setSuccess("");
@@ -711,6 +946,14 @@ export default function SalesPage() {
 
     if (validation) {
       setError(validation);
+      return;
+    }
+
+    if (
+      !Number.isSafeInteger(subtotalCents) ||
+      !Number.isSafeInteger(totalCostCents)
+    ) {
+      setError("Nominal transaksi terlalu besar");
       return;
     }
 
@@ -733,8 +976,17 @@ export default function SalesPage() {
     }
 
     if (
+      estimatedProfit < 0 &&
       !confirm(
-        `Simpan penjualan sebesar ${rupiah(totalAmount)}?`
+        "Transaksi ini mengalami kerugian. Tetap lanjutkan?"
+      )
+    ) {
+      return;
+    }
+
+    if (
+      !confirm(
+        `Simpan transaksi ${rupiah(totalAmount)}?`
       )
     ) {
       return;
@@ -744,6 +996,7 @@ export default function SalesPage() {
     setSaving(true);
 
     try {
+
       const response = await fetch(
         "/api/sales",
         {
@@ -758,10 +1011,18 @@ export default function SalesPage() {
             discount: discountValue,
             notes,
 
+            expectedTotal: totalAmount,
+
+            amountReceived: receivedValue,
+
             items: cart.map((item) => ({
               productId: item.productId,
               unitId: item.unitId,
               quantity: item.quantity,
+
+              specialPrice: item.useSpecialPrice
+                ? Number(item.specialPrice)
+                : undefined,
             })),
           }),
         }
@@ -772,21 +1033,22 @@ export default function SalesPage() {
       if (!response.ok) {
         throw new Error(
           data.message ||
-          "Gagal menyimpan penjualan"
+          "Gagal menyimpan transaksi"
         );
       }
 
       const savedSale: Sale = data.data;
 
-      const actualChange =
-        (toCents(receivedValue) -
-          toCents(savedSale.totalAmount)) / 100;
-
       setSelectedSale(savedSale);
 
       setPayment({
         received: receivedValue,
-        change: actualChange,
+
+        change:
+          (
+            toCents(receivedValue) -
+            toCents(savedSale.totalAmount)
+          ) / 100,
       });
 
       setCart([]);
@@ -796,62 +1058,77 @@ export default function SalesPage() {
       setNotes("");
       setSearch("");
 
-      if (actualChange < 0) {
-        setError(
-          "Harga berubah saat transaksi. " +
-          "Periksa kekurangan pembayaran pada nota."
-        );
-      } else {
-        setSuccess(data.message);
-      }
+      setSuccess(data.message);
 
       await loadData();
 
     } catch (err) {
+
       setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal menyimpan transaksi. Periksa riwayat sebelum mencoba lagi."
+        (
+          err instanceof Error
+            ? err.message
+            : "Gagal menyimpan transaksi"
+        ) +
+        ". Periksa riwayat sebelum mencoba kembali."
       );
+
     } finally {
+
       setSaving(false);
       busyRef.current = false;
     }
   }
-
-  // BUKA NOTA LAMA
 
   function openSale(sale: Sale) {
     setPayment(null);
     setSelectedSale(sale);
   }
 
+  // ==============================
+  // TAMPILAN
+  // ==============================
+
   return (
     <div className="space-y-6">
 
       {/* HEADER */}
 
-      <div>
-        <h1 className="text-2xl font-bold md:text-3xl">
-          Penjualan Offline
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
 
-        <p className="mt-1 text-sm text-slate-500">
-          Kelola transaksi kasir dan penjualan toko.
-        </p>
+        <div>
+          <h1 className="text-2xl font-bold md:text-3xl">
+            Penjualan Offline
+          </h1>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Kasir dan riwayat penjualan toko.
+          </p>
+        </div>
+
+        <button
+          disabled={
+            loading ||
+            disabled ||
+            cart.length > 0
+          }
+          onClick={() => void loadData()}
+          className="flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-semibold disabled:opacity-40"
+        >
+          <RefreshCw size={18} />
+          Refresh
+        </button>
+
       </div>
 
       {/* NOTIFIKASI */}
 
       {error && (
-        <div className="flex items-start justify-between gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-600">
+        <div className="flex items-start justify-between gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-700">
 
           <span>{error}</span>
 
-          <button
-            onClick={() => setError("")}
-            aria-label="Tutup pesan"
-          >
+          <button onClick={() => setError("")}>
             <X size={18} />
           </button>
 
@@ -875,12 +1152,14 @@ export default function SalesPage() {
             icon: Wallet,
             color: "bg-blue-100 text-blue-600",
           },
+
           {
             label: "Jumlah Transaksi",
             value: completedSales.length,
             icon: Receipt,
             color: "bg-purple-100 text-purple-600",
           },
+
           {
             label: "Laba Penjualan",
             value: rupiah(totalProfit),
@@ -888,12 +1167,13 @@ export default function SalesPage() {
             color: "bg-green-100 text-green-600",
           },
         ].map((stat) => {
+
           const Icon = stat.icon;
 
           return (
             <div
               key={stat.label}
-              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+              className={cardClass}
             >
 
               <div className={`mb-3 inline-flex rounded-xl p-3 ${stat.color}`}>
@@ -914,12 +1194,12 @@ export default function SalesPage() {
 
       </div>
 
-      {/* TAB KASIR DAN RIWAYAT */}
+      {/* TAB */}
 
       <div className="flex gap-2 rounded-xl bg-slate-200 p-1">
 
         <button
-          disabled={saving || adding}
+          disabled={disabled}
           onClick={() => setTab("cashier")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-3 text-sm font-semibold ${
             tab === "cashier"
@@ -928,11 +1208,11 @@ export default function SalesPage() {
           }`}
         >
           <ShoppingCart size={18} />
-          Kasir
+          Mode Kasir
         </button>
 
         <button
-          disabled={saving || adding}
+          disabled={disabled}
           onClick={() => setTab("history")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-3 text-sm font-semibold ${
             tab === "history"
@@ -949,8 +1229,11 @@ export default function SalesPage() {
       {loading ? (
 
         <div className="flex min-h-60 items-center justify-center gap-2 text-slate-500">
+
           <LoaderCircle className="animate-spin" />
+
           Memuat data kasir...
+
         </div>
 
       ) : tab === "cashier" ? (
@@ -959,7 +1242,7 @@ export default function SalesPage() {
 
           {/* DAFTAR BARANG */}
 
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-3">
+          <div className={`${cardClass} space-y-4 xl:col-span-3`}>
 
             <h2 className="text-lg font-bold">
               Pilih Barang
@@ -978,7 +1261,7 @@ export default function SalesPage() {
               <input
                 ref={searchRef}
                 value={search}
-                disabled={saving || adding}
+                disabled={disabled}
                 onChange={(e) =>
                   setSearch(e.target.value)
                 }
@@ -988,7 +1271,7 @@ export default function SalesPage() {
 
               <button
                 type="submit"
-                disabled={saving || adding}
+                disabled={disabled}
                 title="Cari barcode"
                 className="rounded-lg bg-blue-50 p-2 text-blue-600"
               >
@@ -997,25 +1280,24 @@ export default function SalesPage() {
 
             </form>
 
-            <p className="text-xs text-slate-400">
-              Scan barcode menggunakan scanner USB
-              atau ketik barcode lalu tekan Enter.
-            </p>
-
             {adding && (
               <div className="flex items-center gap-2 text-sm text-blue-600">
+
                 <LoaderCircle
                   size={16}
                   className="animate-spin"
                 />
+
                 Mengambil data barang...
+
               </div>
             )}
 
-            <div className="grid max-h-[650px] grid-cols-2 gap-3 overflow-y-auto md:grid-cols-3">
+            <div className="grid max-h-[750px] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2 2xl:grid-cols-3">
 
-              {filteredProducts.slice(0, 90).map(
-                (product) => {
+              {filteredProducts
+                .slice(0, 90)
+                .map((product) => {
 
                   const available =
                     product.stock -
@@ -1026,8 +1308,7 @@ export default function SalesPage() {
                       key={product.id}
                       disabled={
                         available <= 0 ||
-                        adding ||
-                        saving
+                        disabled
                       }
                       onClick={() =>
                         addProduct(product)
@@ -1036,10 +1317,12 @@ export default function SalesPage() {
                     >
 
                       <div className="mb-3 flex h-16 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+
                         <Package size={30} />
+
                       </div>
 
-                      <h3 className="text-sm font-semibold">
+                      <h3 className="text-sm font-bold">
                         {product.name}
                       </h3>
 
@@ -1047,30 +1330,60 @@ export default function SalesPage() {
                         {product.sku}
                       </p>
 
-                      <p className="mt-2 text-xs text-slate-500">
-                        Tersedia: {available}{" "}
+                      <p className={`mt-2 text-xs font-semibold ${
+                        available > 0
+                          ? "text-green-600"
+                          : "text-red-600"
+                      }`}>
+                        Stok: {available}{" "}
                         {product.baseUnit.name}
                       </p>
 
-                      <div className="mt-auto flex items-center justify-between gap-1 pt-3">
+                      <div className="mt-3 w-full space-y-2 rounded-lg bg-slate-50 p-2 text-xs">
 
-                        <span className="break-all text-sm font-bold text-blue-600">
-                          {rupiah(
-                            product.sellingPrice
-                          )}
-                        </span>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">
+                            Modal
+                          </span>
 
-                        <Plus
-                          size={18}
-                          className="shrink-0 text-blue-600"
-                        />
+                          <span>
+                            {rupiah(product.costPrice)}
+                          </span>
+                        </div>
+
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">
+                            Normal
+                          </span>
+
+                          <span className="font-bold text-blue-600">
+                            {rupiah(product.sellingPrice)}
+                          </span>
+                        </div>
+
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">
+                            Shopee
+                          </span>
+
+                          <span className="font-semibold text-orange-600">
+                            {rupiah(product.shopeePrice || 0)}
+                          </span>
+                        </div>
+
+                      </div>
+
+                      <div className="mt-auto flex w-full items-center justify-center gap-2 pt-3 text-sm font-semibold text-blue-600">
+
+                        <Plus size={18} />
+
+                        Tambah Barang
 
                       </div>
 
                     </button>
                   );
-                }
-              )}
+                })}
 
             </div>
 
@@ -1089,20 +1402,27 @@ export default function SalesPage() {
 
           </div>
 
-          {/* KERANJANG KASIR */}
+          {/* KERANJANG */}
 
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
+          <div className={`${cardClass} space-y-4 xl:col-span-2`}>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
 
               <h2 className="flex items-center gap-2 text-lg font-bold">
+
                 <ShoppingCart size={21} />
+
                 Keranjang
+
               </h2>
 
-              <span className="rounded-lg bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
-                {cart.length} barang
-              </span>
+              <button
+                disabled={disabled}
+                onClick={resetCart}
+                className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600"
+              >
+                Kosongkan
+              </button>
 
             </div>
 
@@ -1118,7 +1438,7 @@ export default function SalesPage() {
               </div>
             )}
 
-            <div className="max-h-[420px] space-y-3 overflow-y-auto">
+            <div className="max-h-[650px] space-y-3 overflow-y-auto">
 
               {cart.map((item) => {
 
@@ -1126,12 +1446,24 @@ export default function SalesPage() {
                   (p) => p.id === item.productId
                 );
 
-                const unit = item.units.find(
-                  (u) => u.id === item.unitId
-                );
+                const unit = getItemUnit(item);
+
+                const actualPrice =
+                  getItemPrice(item);
+
+                const costPerUnit =
+                  Number(product?.costPrice || 0) *
+                  (unit?.conversion || 1);
 
                 const itemSubtotal =
-                  toCents(unit?.price || 0) *
+                  toCents(actualPrice) *
+                  item.quantity / 100;
+
+                const itemProfit =
+                  (
+                    toCents(actualPrice) -
+                    toCents(costPerUnit)
+                  ) *
                   item.quantity / 100;
 
                 return (
@@ -1140,26 +1472,32 @@ export default function SalesPage() {
                     className="space-y-3 rounded-xl border border-slate-200 p-3"
                   >
 
+                    {/* NAMA BARANG */}
+
                     <div className="flex items-start justify-between gap-2">
 
                       <div>
+
                         <h3 className="text-sm font-bold">
                           {product?.name}
                         </h3>
 
                         <p className="text-xs text-slate-500">
-                          {rupiah(unit?.price || 0)}
-                          {" / "}
-                          {unit?.name}
+                          {product?.sku}
                         </p>
+
+                        <p className="mt-1 text-xs font-semibold text-green-600">
+                          Stok: {product?.stock}{" "}
+                          {product?.baseUnit.name}
+                        </p>
+
                       </div>
 
                       <button
-                        disabled={saving || adding}
+                        disabled={disabled}
                         onClick={() =>
                           removeItem(item.key)
                         }
-                        title="Hapus barang"
                         className="rounded-lg bg-red-50 p-2 text-red-600"
                       >
                         <Trash2 size={16} />
@@ -1167,43 +1505,189 @@ export default function SalesPage() {
 
                     </div>
 
-                    <select
-                      disabled={saving || adding}
-                      value={item.unitId}
-                      onChange={(e) =>
-                        changeUnit(
-                          item.key,
-                          Number(e.target.value)
-                        )
-                      }
-                      className={inputClass}
-                    >
+                    {/* PILIH SATUAN */}
 
-                      {item.units.map((option) => (
-                        <option
-                          key={option.id}
-                          value={option.id}
-                          disabled={option.price <= 0}
-                        >
-                          {option.name}
-                          {" ("}
-                          {option.conversion}
-                          {" "}
-                          {product?.baseUnit.name}
-                          {")"}
-                          {" - "}
-                          {rupiah(option.price)}
-                        </option>
-                      ))}
+                    <div>
 
-                    </select>
+                      <label className="mb-1 block text-xs font-semibold">
+                        Satuan
+                      </label>
+
+                      <select
+                        disabled={disabled}
+                        value={item.unitId}
+                        onChange={(e) =>
+                          changeUnit(
+                            item.key,
+                            Number(e.target.value)
+                          )
+                        }
+                        className={inputClass}
+                      >
+
+                        {item.units.map((option) => (
+                          <option
+                            key={option.id}
+                            value={option.id}
+                          >
+                            {option.name}
+                            {" ("}
+                            {option.conversion}
+                            {" "}
+                            {product?.baseUnit.name}
+                            {")"}
+                          </option>
+                        ))}
+
+                      </select>
+
+                    </div>
+
+                    {/* INFORMASI HARGA */}
+
+                    <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-xs">
+
+                      <div className="flex justify-between gap-2">
+
+                        <span className="text-slate-500">
+                          Harga Modal
+                        </span>
+
+                        <span className="font-semibold">
+                          {rupiah(costPerUnit)}
+                        </span>
+
+                      </div>
+
+                      <div className="flex justify-between gap-2">
+
+                        <span className="text-slate-500">
+                          Harga Normal
+                        </span>
+
+                        <span className="font-bold text-blue-600">
+                          {rupiah(unit?.price || 0)}
+                        </span>
+
+                      </div>
+
+                      <div className="flex justify-between gap-2">
+
+                        <span className="text-slate-500">
+                          Harga Shopee
+                        </span>
+
+                        <span className="font-semibold text-orange-600">
+                          {rupiah(unit?.shopeePrice || 0)}
+                        </span>
+
+                      </div>
+
+                    </div>
+
+                    {/* HARGA KHUSUS */}
+
+                    <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
+
+                      <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-blue-700">
+
+                        <input
+                          type="checkbox"
+                          disabled={disabled}
+                          checked={item.useSpecialPrice}
+                          onChange={(e) =>
+                            toggleSpecialPrice(
+                              item.key,
+                              e.target.checked
+                            )
+                          }
+                          className="h-4 w-4 accent-blue-600"
+                        />
+
+                        Gunakan Harga Khusus
+
+                      </label>
+
+                      <p className="text-xs text-slate-500">
+                        Opsional, hanya untuk transaksi ini.
+                      </p>
+
+                      {item.useSpecialPrice && (
+
+                        <div className="space-y-2">
+
+                          <label className="block text-xs font-semibold">
+                            Harga Khusus / {unit?.name}
+                          </label>
+
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            max="1000000000000"
+                            disabled={disabled}
+                            value={item.specialPrice}
+                            onChange={(e) =>
+                              updateSpecialPrice(
+                                item.key,
+                                e.target.value
+                              )
+                            }
+                            placeholder="Masukkan harga khusus"
+                            className={inputClass}
+                          />
+
+                        </div>
+
+                      )}
+
+                      {actualPrice <= 0 ||
+                      !Number.isFinite(actualPrice) ? (
+
+                        <p className="rounded-lg bg-red-100 p-2 text-xs text-red-700">
+                          Harga jual harus lebih dari Rp0.
+                        </p>
+
+                      ) : actualPrice < costPerUnit ? (
+
+                        <div className="flex items-center gap-2 rounded-lg bg-red-100 p-2 text-xs text-red-700">
+
+                          <AlertTriangle
+                            size={16}
+                            className="shrink-0"
+                          />
+
+                          Harga jual di bawah modal!
+
+                        </div>
+
+                      ) : item.useSpecialPrice ? (
+
+                        <p className="rounded-lg bg-green-100 p-2 text-xs text-green-700">
+                          Harga khusus aktif
+                        </p>
+
+                      ) : null}
+
+                      <div className="flex justify-between gap-2 border-t border-blue-200 pt-2 text-sm">
+
+                        <span>Harga Transaksi</span>
+
+                        <span className="font-bold text-blue-700">
+                          {rupiah(actualPrice)}
+                        </span>
+
+                      </div>
+
+                    </div>
+
+                    {/* JUMLAH BARANG */}
 
                     <div className="flex items-center gap-2">
 
                       <button
                         disabled={
-                          saving ||
-                          adding ||
+                          disabled ||
                           item.quantity <= 1
                         }
                         onClick={() =>
@@ -1217,12 +1701,23 @@ export default function SalesPage() {
                         <Minus size={16} />
                       </button>
 
-                      <span className="min-w-8 text-center font-bold">
-                        {item.quantity}
-                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="1000000"
+                        disabled={disabled}
+                        value={item.quantity}
+                        onChange={(e) =>
+                          changeQuantity(
+                            item.key,
+                            Number(e.target.value)
+                          )
+                        }
+                        className="w-20 rounded-lg border px-2 py-2 text-center text-sm font-bold outline-none"
+                      />
 
                       <button
-                        disabled={saving || adding}
+                        disabled={disabled}
                         onClick={() =>
                           changeQuantity(
                             item.key,
@@ -1240,13 +1735,57 @@ export default function SalesPage() {
 
                     </div>
 
-                    <p className="text-xs text-slate-500">
-                      Stok keluar:{" "}
-                      {item.quantity *
-                        (unit?.conversion || 1)}
-                      {" "}
-                      {product?.baseUnit.name}
-                    </p>
+                    {/* INFORMASI STOK DAN LABA */}
+
+                    <div className="space-y-2 border-t pt-3 text-xs">
+
+                      <div className="flex justify-between">
+
+                        <span className="text-slate-500">
+                          Stok Keluar
+                        </span>
+
+                        <span>
+                          {item.quantity *
+                            (unit?.conversion || 1)}
+                          {" "}
+                          {product?.baseUnit.name}
+                        </span>
+
+                      </div>
+
+                      <div className="flex justify-between">
+
+                        <span className="text-slate-500">
+                          Sisa Stok
+                        </span>
+
+                        <span>
+                          {(product?.stock || 0) -
+                            reservedStock(item.productId)}
+                          {" "}
+                          {product?.baseUnit.name}
+                        </span>
+
+                      </div>
+
+                      <div className="flex justify-between">
+
+                        <span className="text-slate-500">
+                          Estimasi Laba Barang
+                        </span>
+
+                        <span className={`font-bold ${
+                          itemProfit >= 0
+                            ? "text-green-600"
+                            : "text-red-600"
+                        }`}>
+                          {rupiah(itemProfit)}
+                        </span>
+
+                      </div>
+
+                    </div>
 
                   </div>
                 );
@@ -1254,14 +1793,15 @@ export default function SalesPage() {
 
             </div>
 
-            {/* DATA PELANGGAN */}
+            {/* DATA TRANSAKSI */}
 
             <fieldset
-              disabled={saving || adding}
+              disabled={disabled}
               className="space-y-4"
             >
 
               <div>
+
                 <label className="mb-2 block text-sm font-semibold">
                   Nama Pelanggan
                 </label>
@@ -1275,6 +1815,7 @@ export default function SalesPage() {
                   placeholder="Umum (opsional)"
                   className={inputClass}
                 />
+
               </div>
 
               <div className="flex justify-between border-t pt-4 text-sm">
@@ -1290,8 +1831,9 @@ export default function SalesPage() {
               </div>
 
               <div>
+
                 <label className="mb-2 block text-sm font-semibold">
-                  Diskon (Rp)
+                  Diskon Tambahan (Rp)
                 </label>
 
                 <input
@@ -1304,6 +1846,41 @@ export default function SalesPage() {
                   }
                   className={inputClass}
                 />
+
+              </div>
+
+              {/* TOTAL MODAL DAN LABA */}
+
+              <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
+
+                <div className="flex justify-between">
+
+                  <span className="text-slate-500">
+                    Total Modal
+                  </span>
+
+                  <span className="font-semibold">
+                    {rupiah(totalCost)}
+                  </span>
+
+                </div>
+
+                <div className="flex justify-between">
+
+                  <span className="text-slate-500">
+                    Estimasi Laba
+                  </span>
+
+                  <span className={`font-bold ${
+                    estimatedProfit >= 0
+                      ? "text-green-600"
+                      : "text-red-600"
+                  }`}>
+                    {rupiah(estimatedProfit)}
+                  </span>
+
+                </div>
+
               </div>
 
               {/* TOTAL PEMBAYARAN */}
@@ -1321,6 +1898,7 @@ export default function SalesPage() {
               </div>
 
               <div>
+
                 <label className="mb-2 block text-sm font-semibold">
                   Uang Diterima
                 </label>
@@ -1340,10 +1918,9 @@ export default function SalesPage() {
                 <div className="mt-2 grid grid-cols-3 gap-2">
 
                   <button
+                    type="button"
                     onClick={() =>
-                      setReceived(
-                        String(totalAmount)
-                      )
+                      setReceived(String(totalAmount))
                     }
                     className="rounded-lg bg-slate-100 py-2 text-xs font-semibold"
                   >
@@ -1351,6 +1928,7 @@ export default function SalesPage() {
                   </button>
 
                   <button
+                    type="button"
                     onClick={() =>
                       setReceived("50000")
                     }
@@ -1360,6 +1938,7 @@ export default function SalesPage() {
                   </button>
 
                   <button
+                    type="button"
                     onClick={() =>
                       setReceived("100000")
                     }
@@ -1369,7 +1948,10 @@ export default function SalesPage() {
                   </button>
 
                 </div>
+
               </div>
+
+              {/* KEMBALIAN */}
 
               <div className={`rounded-xl p-4 ${
                 change >= 0
@@ -1390,6 +1972,7 @@ export default function SalesPage() {
               </div>
 
               <div>
+
                 <label className="mb-2 block text-sm font-semibold">
                   Catatan
                 </label>
@@ -1404,18 +1987,21 @@ export default function SalesPage() {
                   placeholder="Opsional"
                   className={inputClass}
                 />
+
               </div>
 
             </fieldset>
 
-            {/* TOMBOL CHECKOUT */}
+            {/* CHECKOUT */}
 
             <button
               disabled={
-                saving ||
-                adding ||
+                disabled ||
                 cart.length === 0 ||
+                invalidPrice ||
+                !Number.isFinite(change) ||
                 change < 0 ||
+                !Number.isFinite(discountValue) ||
                 discountValue < 0 ||
                 discountValue > subtotal
               }
@@ -1424,18 +2010,24 @@ export default function SalesPage() {
             >
 
               {saving ? (
+
                 <>
                   <LoaderCircle
                     size={20}
                     className="animate-spin"
                   />
+
                   Menyimpan...
                 </>
+
               ) : (
+
                 <>
                   <Receipt size={20} />
+
                   Bayar dan Simpan
                 </>
+
               )}
 
             </button>
@@ -1446,7 +2038,9 @@ export default function SalesPage() {
 
       ) : (
 
-        /* RIWAYAT PENJUALAN */
+        /* ==============================
+           RIWAYAT PENJUALAN
+        ============================== */
 
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
@@ -1507,6 +2101,7 @@ export default function SalesPage() {
                       <th className="p-4">Total</th>
                       <th className="p-4">Modal</th>
                       <th className="p-4">Laba</th>
+                      <th className="p-4">Status</th>
                       <th className="p-4">Aksi</th>
                     </tr>
 
@@ -1550,12 +2145,15 @@ export default function SalesPage() {
                         </td>
 
                         <td className="p-4">
+                          {sale.status}
+                        </td>
+
+                        <td className="p-4">
 
                           <button
                             onClick={() =>
                               openSale(sale)
                             }
-                            title="Lihat nota"
                             className="rounded-lg bg-blue-50 p-2 text-blue-600"
                           >
                             <Eye size={18} />
@@ -1604,6 +2202,10 @@ export default function SalesPage() {
                           {formatDate(sale.createdAt)}
                         </p>
 
+                        <p className="mt-1 text-xs">
+                          {sale.status}
+                        </p>
+
                       </div>
 
                     </div>
@@ -1611,6 +2213,7 @@ export default function SalesPage() {
                     <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
 
                       <div>
+
                         <p className="text-xs text-slate-500">
                           Total
                         </p>
@@ -1618,9 +2221,11 @@ export default function SalesPage() {
                         <p className="font-bold">
                           {rupiah(sale.totalAmount)}
                         </p>
+
                       </div>
 
                       <div>
+
                         <p className="text-xs text-slate-500">
                           Laba
                         </p>
@@ -1632,18 +2237,19 @@ export default function SalesPage() {
                         }`}>
                           {rupiah(sale.netProfit)}
                         </p>
+
                       </div>
 
                     </div>
 
                     <button
-                      onClick={() =>
-                        openSale(sale)
-                      }
+                      onClick={() => openSale(sale)}
                       className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-50 py-3 text-sm font-semibold text-blue-600"
                     >
                       <Eye size={18} />
+
                       Lihat Nota
+
                     </button>
 
                   </div>
@@ -1660,7 +2266,9 @@ export default function SalesPage() {
 
       )}
 
-      {/* MODAL NOTA */}
+      {/* ==============================
+          MODAL NOTA
+      ============================== */}
 
       {selectedSale && (
 
@@ -1669,7 +2277,7 @@ export default function SalesPage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Nota penjualan"
+            aria-label="Nota Penjualan"
             className="receipt-modal max-h-[95dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-xl"
           >
 
@@ -1680,7 +2288,6 @@ export default function SalesPage() {
               </h2>
 
               <button
-                aria-label="Tutup nota"
                 onClick={() => {
                   setSelectedSale(null);
                   setPayment(null);
@@ -1690,8 +2297,6 @@ export default function SalesPage() {
               </button>
 
             </div>
-
-            {/* ISI NOTA PELANGGAN */}
 
             <div
               id="print-receipt"
@@ -1732,7 +2337,9 @@ export default function SalesPage() {
                   {selectedSale.customerName || "Umum"}
                 </p>
 
-                <p>Status: {selectedSale.status}</p>
+                <p>
+                  Status: {selectedSale.status}
+                </p>
 
               </div>
 
@@ -1749,7 +2356,8 @@ export default function SalesPage() {
                     <div className="flex justify-between gap-2 text-xs">
 
                       <span>
-                        {item.quantity}{" "}
+                        {item.quantity}
+                        {" "}
                         {item.unitName}
                         {" x "}
                         {rupiah(item.sellingPrice)}
@@ -1770,58 +2378,70 @@ export default function SalesPage() {
               <div className="space-y-2 border-t border-dashed border-slate-400 pt-3">
 
                 <div className="flex justify-between">
+
                   <span>Subtotal</span>
+
                   <span>
                     {rupiah(selectedSale.subtotal)}
                   </span>
+
                 </div>
 
                 <div className="flex justify-between">
+
                   <span>Diskon</span>
+
                   <span>
                     {rupiah(selectedSale.discount)}
                   </span>
+
                 </div>
 
                 <div className="flex justify-between text-base font-bold">
+
                   <span>TOTAL</span>
+
                   <span>
                     {rupiah(selectedSale.totalAmount)}
                   </span>
+
                 </div>
 
                 {payment && (
+
                   <>
 
                     <div className="flex justify-between">
+
                       <span>Bayar</span>
+
                       <span>
                         {rupiah(payment.received)}
                       </span>
+
                     </div>
 
                     <div className="flex justify-between">
-                      <span>
-                        {payment.change >= 0
-                          ? "Kembalian"
-                          : "Kekurangan"}
-                      </span>
+
+                      <span>Kembalian</span>
 
                       <span>
-                        {rupiah(
-                          Math.abs(payment.change)
-                        )}
+                        {rupiah(payment.change)}
                       </span>
+
                     </div>
 
                   </>
+
                 )}
 
               </div>
 
               <div className="border-t border-dashed border-slate-400 pt-4 text-center text-xs">
 
-                <p>Terima kasih telah berbelanja</p>
+                <p>
+                  Terima kasih telah berbelanja
+                </p>
 
                 <p className="mt-1">
                   Semoga hari Anda menyenangkan!
@@ -1849,8 +2469,11 @@ export default function SalesPage() {
                 onClick={() => window.print()}
                 className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white"
               >
+
                 <Printer size={18} />
+
                 Cetak Nota
+
               </button>
 
             </div>
@@ -1861,7 +2484,7 @@ export default function SalesPage() {
 
       )}
 
-      {/* CSS KHUSUS CETAK NOTA */}
+      {/* CSS CETAK NOTA */}
 
       <style jsx global>{`
         @media print {

@@ -1,7 +1,7 @@
 
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "node:crypto";
+import { randomUUID } from "crypto";
 
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/session";
@@ -9,7 +9,7 @@ import { saleSchema } from "@/lib/sale-validation";
 
 class SaleError extends Error {}
 
-// RIWAYAT PENJUALAN OFFLINE
+// GET RIWAYAT PENJUALAN OFFLINE
 
 export async function GET() {
   try {
@@ -56,16 +56,16 @@ export async function GET() {
     return NextResponse.json(sales);
 
   } catch (error) {
-    console.error("GET SALES:", error);
+    console.error(error);
 
     return NextResponse.json(
-      { message: "Gagal mengambil data penjualan" },
+      { message: "Gagal mengambil penjualan" },
       { status: 500 }
     );
   }
 }
 
-// SIMPAN TRANSAKSI PENJUALAN
+// POST TRANSAKSI PENJUALAN
 
 export async function POST(request: Request) {
   try {
@@ -79,41 +79,41 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const parsed = saleSchema.safeParse(body);
 
-    if (!parsed.success) {
+    const validation = saleSchema.safeParse(body);
+
+    if (!validation.success) {
       return NextResponse.json(
         {
           message:
-            parsed.error.issues[0]?.message ||
-            "Data penjualan tidak valid",
+            validation.error.issues[0].message,
         },
         { status: 400 }
       );
     }
 
-    const data = parsed.data;
+    const data = validation.data;
 
-    // NOMOR NOTA OTOMATIS
-
-    const date = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Jakarta",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
+    const date = new Intl.DateTimeFormat(
+      "en-CA",
+      {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }
+    )
       .format(new Date())
-      .replace(/-/g, "");
+      .replaceAll("-", "");
 
     const invoiceNumber =
       `PJ-${date}-${randomUUID()}`;
 
-    // DATABASE TRANSACTION
-
     const result = await prisma.$transaction(
       async (tx) => {
 
-        // BUAT NOTA PENJUALAN
+        let subtotal = new Prisma.Decimal(0);
+        let totalCost = new Prisma.Decimal(0);
 
         const sale = await tx.sale.create({
           data: {
@@ -139,34 +139,28 @@ export async function POST(request: Request) {
           },
         });
 
-        let subtotal = new Prisma.Decimal(0);
-        let totalCost = new Prisma.Decimal(0);
-
-        // URUTKAN BARANG
-
         const sortedItems = [...data.items].sort(
           (a, b) => a.productId - b.productId
         );
 
         for (const item of sortedItems) {
 
-          // AMBIL DATA BARANG
+          const product =
+            await tx.product.findUnique({
+              where: {
+                id: item.productId,
+              },
 
-          const product = await tx.product.findUnique({
-            where: {
-              id: item.productId,
-            },
+              include: {
+                baseUnit: true,
 
-            include: {
-              baseUnit: true,
-
-              units: {
-                include: {
-                  unit: true,
+                units: {
+                  include: {
+                    unit: true,
+                  },
                 },
               },
-            },
-          });
+            });
 
           if (!product || !product.isActive) {
             throw new SaleError(
@@ -174,13 +168,16 @@ export async function POST(request: Request) {
             );
           }
 
-          // SATUAN DASAR
+          let unitName = product.baseUnit.name;
 
           let conversion = 1;
-          let unitName = product.baseUnit.name;
-          let sellingPrice = product.sellingPrice;
 
-          // SATUAN KONVERSI
+          let sellingPrice =
+            new Prisma.Decimal(
+              product.sellingPrice
+            );
+
+          // KONVERSI SATUAN
 
           if (item.unitId !== product.baseUnitId) {
 
@@ -190,16 +187,31 @@ export async function POST(request: Request) {
 
             if (!productUnit) {
               throw new SaleError(
-                `Satuan ${product.name} tidak valid`
+                `Satuan ${product.name} tidak ditemukan`
               );
             }
 
-            conversion = productUnit.conversion;
             unitName = productUnit.unit.name;
-            sellingPrice = productUnit.sellingPrice;
+
+            conversion = productUnit.conversion;
+
+            sellingPrice = new Prisma.Decimal(
+              productUnit.sellingPrice
+            );
           }
 
-          // VALIDASI KONVERSI DAN HARGA
+          // HARGA KHUSUS OPSIONAL
+
+          if (item.specialPrice !== undefined) {
+            sellingPrice = new Prisma.Decimal(
+              item.specialPrice
+            );
+          }
+
+          sellingPrice =
+            sellingPrice.toDecimalPlaces(2);
+
+          // VALIDASI HARGA DAN KONVERSI
 
           if (
             !Number.isInteger(conversion) ||
@@ -212,62 +224,54 @@ export async function POST(request: Request) {
 
           if (sellingPrice.lte(0)) {
             throw new SaleError(
-              `Harga jual ${product.name} belum diatur`
+              `Harga jual ${product.name} tidak valid`
             );
           }
-
-          // HITUNG STOK KELUAR
 
           const baseQuantity =
             item.quantity * conversion;
 
           if (
             !Number.isSafeInteger(baseQuantity) ||
+            baseQuantity <= 0 ||
             baseQuantity > 2147483647
           ) {
             throw new SaleError(
-              `Jumlah ${product.name} tidak valid`
+              "Jumlah barang tidak valid"
             );
           }
 
-          const stockBefore = product.stock;
-
-          if (stockBefore < baseQuantity) {
+          if (product.stock < baseQuantity) {
             throw new SaleError(
-              `Stok ${product.name} tidak cukup. ` +
-              `Tersedia ${stockBefore} ` +
-              `${product.baseUnit.name}`
+              `Stok ${product.name} tidak mencukupi`
             );
           }
 
-          const stockAfter =
-            stockBefore - baseQuantity;
+          // HITUNG MODAL
 
-          // HITUNG MODAL DAN PENJUALAN
+          const costPerUnit =
+            new Prisma.Decimal(product.costPrice)
+              .mul(conversion)
+              .toDecimalPlaces(2);
 
           const itemSubtotal = sellingPrice
             .mul(item.quantity)
             .toDecimalPlaces(2);
 
-          const costPerUnit = product.costPrice
-            .mul(conversion)
+          const itemCost = costPerUnit
+            .mul(item.quantity)
             .toDecimalPlaces(2);
 
-          const itemCost = costPerUnit
-            .mul(item.quantity);
-
-          // SIMPAN DETAIL PENJUALAN
+          // SIMPAN DETAIL TRANSAKSI
 
           await tx.saleItem.create({
             data: {
               saleId: sale.id,
               productId: product.id,
-
               unitName,
               quantity: item.quantity,
               conversion,
               baseQuantity,
-
               costPrice: costPerUnit,
               sellingPrice,
               subtotal: itemSubtotal,
@@ -276,25 +280,31 @@ export async function POST(request: Request) {
 
           // KURANGI STOK
 
-          const updated = await tx.product.updateMany({
-            where: {
-              id: product.id,
+          const stockBefore = product.stock;
 
-              stock: {
-                gte: baseQuantity,
-              },
-            },
+          const stockAfter =
+            stockBefore - baseQuantity;
 
-            data: {
-              stock: {
-                decrement: baseQuantity,
+          const updated =
+            await tx.product.updateMany({
+              where: {
+                id: product.id,
+
+                stock: {
+                  gte: baseQuantity,
+                },
               },
-            },
-          });
+
+              data: {
+                stock: {
+                  decrement: baseQuantity,
+                },
+              },
+            });
 
           if (updated.count !== 1) {
             throw new SaleError(
-              `Stok ${product.name} tidak mencukupi`
+              `Stok ${product.name} berubah. Silakan ulangi.`
             );
           }
 
@@ -305,47 +315,70 @@ export async function POST(request: Request) {
               productId: product.id,
               userId: session.id,
               type: "OUT",
-
               quantity: baseQuantity,
-
               stockBefore,
               stockAfter,
-
               reference: invoiceNumber,
-
-              notes:
-                `Penjualan offline ` +
-                `${item.quantity} ${unitName}`,
+              notes: "Penjualan Offline",
             },
           });
 
           subtotal = subtotal.add(itemSubtotal);
+
           totalCost = totalCost.add(itemCost);
         }
 
         // HITUNG DISKON
 
-        const discount = new Prisma.Decimal(
-          data.discount
-        ).toDecimalPlaces(2);
+        const discount =
+          new Prisma.Decimal(data.discount)
+            .toDecimalPlaces(2);
 
         if (discount.gt(subtotal)) {
           throw new SaleError(
-            "Diskon tidak boleh melebihi subtotal"
+            "Diskon melebihi subtotal"
           );
         }
 
-        // TOTAL PEMBAYARAN
+        const totalAmount =
+          subtotal.sub(discount);
 
-        const totalAmount = subtotal.sub(discount);
+        const netProfit =
+          totalAmount.sub(totalCost);
 
-        // LABA PENJUALAN
+        // CEK PERUBAHAN HARGA
 
-        const netProfit = totalAmount.sub(totalCost);
+        if (data.expectedTotal !== undefined) {
 
-        // UPDATE NOTA PENJUALAN
+          const expectedTotal =
+            new Prisma.Decimal(data.expectedTotal)
+              .toDecimalPlaces(2);
 
-        return await tx.sale.update({
+          if (!expectedTotal.equals(totalAmount)) {
+            throw new SaleError(
+              "Harga barang berubah. Muat ulang data kasir."
+            );
+          }
+        }
+
+        // VALIDASI PEMBAYARAN
+
+        if (data.amountReceived !== undefined) {
+
+          const amountReceived =
+            new Prisma.Decimal(data.amountReceived)
+              .toDecimalPlaces(2);
+
+          if (amountReceived.lt(totalAmount)) {
+            throw new SaleError(
+              "Uang pembayaran tidak mencukupi"
+            );
+          }
+        }
+
+        // UPDATE TOTAL TRANSAKSI
+
+        return tx.sale.update({
           where: {
             id: sale.id,
           },
@@ -386,6 +419,7 @@ export async function POST(request: Request) {
           Prisma.TransactionIsolationLevel.Serializable,
 
         maxWait: 10000,
+
         timeout: 30000,
       }
     );
@@ -397,10 +431,13 @@ export async function POST(request: Request) {
 
         data: result,
       },
+
       { status: 201 }
     );
 
   } catch (error) {
+
+    console.error(error);
 
     if (error instanceof SaleError) {
       return NextResponse.json(
@@ -410,22 +447,23 @@ export async function POST(request: Request) {
     }
 
     if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error instanceof
+        Prisma.PrismaClientKnownRequestError &&
       error.code === "P2034"
     ) {
       return NextResponse.json(
         {
           message:
-            "Terjadi konflik transaksi stok. Silakan coba lagi.",
+            "Terjadi perubahan stok. Silakan coba kembali.",
         },
         { status: 409 }
       );
     }
 
-    console.error("POST SALE:", error);
-
     return NextResponse.json(
-      { message: "Gagal menyimpan penjualan" },
+      {
+        message: "Gagal menyimpan penjualan",
+      },
       { status: 500 }
     );
   }

@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 export const saleSchema = z.object({
@@ -12,6 +11,16 @@ export const saleSchema = z.object({
 
   notes: z.string().trim().max(1000).optional(),
 
+  expectedTotal: z.number()
+    .finite()
+    .nonnegative()
+    .optional(),
+
+  amountReceived: z.number()
+    .finite()
+    .nonnegative()
+    .optional(),
+
   items: z.array(
     z.object({
       productId: z.number().int().positive(),
@@ -22,6 +31,12 @@ export const saleSchema = z.object({
         .int()
         .positive()
         .max(1000000),
+
+      specialPrice: z.number()
+        .finite()
+        .positive()
+        .max(1000000000000)
+        .optional(),
     })
   )
     .min(1, "Minimal satu barang")
