@@ -9,13 +9,12 @@ import { shopeeSchema } from "@/lib/shopee-validation";
 
 class ShopeeError extends Error {}
 
-// ==============================
-// GET RIWAYAT SHOPEE
-// ==============================
+// =====================================
+// GET RIWAYAT PENJUALAN SHOPEE
+// =====================================
 
 export async function GET() {
   try {
-
     const session = await getSession();
 
     if (!session) {
@@ -26,7 +25,6 @@ export async function GET() {
     }
 
     const sales = await prisma.sale.findMany({
-
       where: {
         channel: "SHOPEE",
       },
@@ -36,7 +34,6 @@ export async function GET() {
       },
 
       include: {
-
         user: {
           select: {
             id: true,
@@ -55,36 +52,29 @@ export async function GET() {
             },
           },
         },
-
       },
-
     });
 
     return NextResponse.json(sales);
 
   } catch (error) {
-
     console.error(error);
 
     return NextResponse.json(
       {
-        message:
-          "Gagal mengambil penjualan Shopee",
+        message: "Gagal mengambil data Shopee",
       },
       { status: 500 }
     );
-
   }
 }
 
-// ==============================
+// =====================================
 // POST PENJUALAN SHOPEE
-// ==============================
+// =====================================
 
 export async function POST(request: Request) {
-
   try {
-
     const session = await getSession();
 
     if (!session) {
@@ -112,7 +102,7 @@ export async function POST(request: Request) {
     const data = validation.data;
 
     const orderNumber =
-      data.orderNumber.toUpperCase();
+      data.orderNumber.trim().toUpperCase();
 
     const date = new Intl.DateTimeFormat(
       "en-CA",
@@ -129,23 +119,20 @@ export async function POST(request: Request) {
     const invoiceNumber =
       `SP-${date}-${randomUUID()}`;
 
-    // ==============================
-    // DATABASE TRANSACTION
-    // ==============================
+    // =====================================
+    // TRANSAKSI DATABASE
+    // =====================================
 
     const result = await prisma.$transaction(
-
       async (tx) => {
 
-        // CEK NOMOR PESANAN GANDA
+        // CEK PESANAN DUPLIKAT
 
         const existingOrder =
           await tx.sale.findUnique({
-
             where: {
               orderNumber,
             },
-
           });
 
         if (existingOrder) {
@@ -154,26 +141,16 @@ export async function POST(request: Request) {
           );
         }
 
-        let subtotal =
-          new Prisma.Decimal(0);
+        let subtotal = new Prisma.Decimal(0);
+        let totalCost = new Prisma.Decimal(0);
 
-        let totalCost =
-          new Prisma.Decimal(0);
-
-        // ==============================
-        // BUAT TRANSAKSI
-        // ==============================
+        // BUAT TRANSAKSI PENJUALAN
 
         const sale = await tx.sale.create({
-
           data: {
-
             invoiceNumber,
-
             orderNumber,
-
             channel: "SHOPEE",
-
             status: "COMPLETED",
 
             customerName:
@@ -184,23 +161,14 @@ export async function POST(request: Request) {
             notes: data.notes || null,
 
             subtotal: 0,
-
             discount: 0,
-
             adminFee: 0,
-
             serviceFee: 0,
-
             otherFee: 0,
-
             totalAmount: 0,
-
             totalCost: 0,
-
             netProfit: 0,
-
           },
-
         });
 
         const sortedItems =
@@ -209,21 +177,19 @@ export async function POST(request: Request) {
               a.productId - b.productId
           );
 
-        // ==============================
+        // =====================================
         // PROSES BARANG
-        // ==============================
+        // =====================================
 
         for (const item of sortedItems) {
 
           const product =
             await tx.product.findUnique({
-
               where: {
                 id: item.productId,
               },
 
               include: {
-
                 baseUnit: true,
 
                 units: {
@@ -231,9 +197,7 @@ export async function POST(request: Request) {
                     unit: true,
                   },
                 },
-
               },
-
             });
 
           if (!product || !product.isActive) {
@@ -242,26 +206,22 @@ export async function POST(request: Request) {
             );
           }
 
-          let unitName =
-            product.baseUnit.name;
+          let unitName = product.baseUnit.name;
 
           let conversion = 1;
-
-          // HARGA DEFAULT SHOPEE
 
           let sellingPrice =
             new Prisma.Decimal(
               product.shopeePrice
             );
 
-          // ==============================
+          // =====================================
           // KONVERSI SATUAN
-          // ==============================
+          // =====================================
 
           if (
             item.unitId !== product.baseUnitId
           ) {
-
             const productUnit =
               product.units.find(
                 (unit) =>
@@ -274,40 +234,31 @@ export async function POST(request: Request) {
               );
             }
 
-            unitName =
-              productUnit.unit.name;
+            unitName = productUnit.unit.name;
 
-            conversion =
-              productUnit.conversion;
+            conversion = productUnit.conversion;
 
             sellingPrice =
               new Prisma.Decimal(
                 productUnit.shopeePrice
               );
-
           }
 
-          // HARGA TRANSAKSI OPSIONAL
+          // HARGA AKTUAL TRANSAKSI SHOPEE
 
-          if (
-            item.specialPrice !== undefined
-          ) {
-
+          if (item.specialPrice !== undefined) {
             sellingPrice =
               new Prisma.Decimal(
                 item.specialPrice
               );
-
           }
 
           sellingPrice =
             sellingPrice.toDecimalPlaces(2);
 
-          // VALIDASI HARGA
-
           if (sellingPrice.lte(0)) {
             throw new ShopeeError(
-              `Harga Shopee ${product.name} belum diatur`
+              `Harga Shopee ${product.name} tidak valid`
             );
           }
 
@@ -320,9 +271,9 @@ export async function POST(request: Request) {
             );
           }
 
-          // ==============================
-          // HITUNG STOK
-          // ==============================
+          // =====================================
+          // VALIDASI STOK
+          // =====================================
 
           const baseQuantity =
             item.quantity * conversion;
@@ -343,14 +294,12 @@ export async function POST(request: Request) {
             );
           }
 
-          // ==============================
-          // HITUNG MODAL DAN PENJUALAN
-          // ==============================
+          // =====================================
+          // HITUNG HARGA MODAL
+          // =====================================
 
           const costPerUnit =
-            new Prisma.Decimal(
-              product.costPrice
-            )
+            new Prisma.Decimal(product.costPrice)
               .mul(conversion)
               .toDecimalPlaces(2);
 
@@ -364,65 +313,48 @@ export async function POST(request: Request) {
               .mul(item.quantity)
               .toDecimalPlaces(2);
 
-          // SIMPAN DETAIL BARANG
+          // =====================================
+          // SIMPAN DETAIL PENJUALAN
+          // =====================================
 
           await tx.saleItem.create({
-
             data: {
-
               saleId: sale.id,
-
               productId: product.id,
-
               unitName,
-
               quantity: item.quantity,
-
               conversion,
-
               baseQuantity,
-
               costPrice: costPerUnit,
-
               sellingPrice,
-
               subtotal: itemSubtotal,
-
             },
-
           });
 
-          // ==============================
+          // =====================================
           // KURANGI STOK
-          // ==============================
+          // =====================================
 
-          const stockBefore =
-            product.stock;
+          const stockBefore = product.stock;
 
           const stockAfter =
             stockBefore - baseQuantity;
 
           const updated =
             await tx.product.updateMany({
-
               where: {
-
                 id: product.id,
 
                 stock: {
                   gte: baseQuantity,
                 },
-
               },
 
               data: {
-
                 stock: {
                   decrement: baseQuantity,
                 },
-
               },
-
             });
 
           if (updated.count !== 1) {
@@ -431,16 +363,13 @@ export async function POST(request: Request) {
             );
           }
 
-          // ==============================
+          // =====================================
           // SIMPAN MUTASI STOK
-          // ==============================
+          // =====================================
 
           await tx.stockMovement.create({
-
             data: {
-
               productId: product.id,
-
               userId: session.id,
 
               type: "OUT",
@@ -448,16 +377,13 @@ export async function POST(request: Request) {
               quantity: baseQuantity,
 
               stockBefore,
-
               stockAfter,
 
               reference: invoiceNumber,
 
               notes:
                 `Penjualan Shopee ${orderNumber}`,
-
             },
-
           });
 
           subtotal =
@@ -465,12 +391,11 @@ export async function POST(request: Request) {
 
           totalCost =
             totalCost.add(itemCost);
-
         }
 
-        // ==============================
+        // =====================================
         // HITUNG POTONGAN SHOPEE
-        // ==============================
+        // =====================================
 
         const discount =
           new Prisma.Decimal(data.discount)
@@ -498,54 +423,43 @@ export async function POST(request: Request) {
           .add(serviceFee)
           .add(otherFee);
 
-        // TOTAL PENJUALAN SETELAH DISKON
+        // TOTAL PENJUALAN
 
         const totalAmount =
           subtotal.sub(discount);
 
-        // ESTIMASI DANA BERSIH
+        // DANA BERSIH SHOPEE
 
         const netRevenue =
           totalAmount.sub(totalFees);
 
-        // LABA SETELAH POTONGAN SHOPEE
+        // KEUNTUNGAN
 
         const netProfit =
           netRevenue.sub(totalCost);
 
-        // ==============================
-        // UPDATE TRANSAKSI
-        // ==============================
+        // =====================================
+        // UPDATE TOTAL PENJUALAN
+        // =====================================
 
         const updatedSale =
           await tx.sale.update({
-
             where: {
               id: sale.id,
             },
 
             data: {
-
               subtotal,
-
               discount,
-
               adminFee,
-
               serviceFee,
-
               otherFee,
-
               totalAmount,
-
               totalCost,
-
               netProfit,
-
             },
 
             include: {
-
               user: {
                 select: {
                   id: true,
@@ -564,112 +478,79 @@ export async function POST(request: Request) {
                   },
                 },
               },
-
             },
-
           });
 
         return {
-
           ...updatedSale,
-
           totalFees,
-
           netRevenue,
-
         };
-
       },
 
       {
-
         isolationLevel:
           Prisma.TransactionIsolationLevel.Serializable,
 
         maxWait: 10000,
 
         timeout: 30000,
-
       }
-
     );
 
     return NextResponse.json(
-
       {
-
         message:
           "Penjualan Shopee berhasil disimpan. Stok telah dikurangi.",
 
         data: result,
-
       },
-
       { status: 201 }
-
     );
 
   } catch (error) {
-
     console.error(error);
 
     if (error instanceof ShopeeError) {
-
       return NextResponse.json(
-        { message: error.message },
+        {
+          message: error.message,
+        },
         { status: 400 }
       );
-
     }
 
     if (
       error instanceof
         Prisma.PrismaClientKnownRequestError
     ) {
-
       if (error.code === "P2002") {
-
         return NextResponse.json(
-
           {
             message:
               "Nomor pesanan atau invoice sudah terdaftar",
           },
-
           { status: 409 }
-
         );
-
       }
 
       if (error.code === "P2034") {
-
         return NextResponse.json(
-
           {
             message:
               "Terjadi perubahan stok. Silakan coba kembali.",
           },
-
           { status: 409 }
-
         );
-
       }
-
     }
 
     return NextResponse.json(
-
       {
         message:
           "Gagal menyimpan penjualan Shopee",
       },
-
       { status: 500 }
-
     );
-
   }
-
 }
