@@ -11,6 +11,7 @@ import {
   ArrowDownToLine,
   ShoppingCart,
   ShoppingBag,
+  ArrowLeftRight,
   Truck,
   Wallet,
   FileText,
@@ -26,6 +27,7 @@ const menus = [
   { name: "Barang Masuk", href: "/purchases", icon: ArrowDownToLine },
   { name: "Penjualan Toko", href: "/sales", icon: ShoppingCart },
   { name: "Shopee", href: "/shopee", icon: ShoppingBag },
+  { name: "Mutasi Stok", href: "/stock-movements", icon: ArrowLeftRight },
   { name: "Supplier", href: "/suppliers", icon: Truck },
   { name: "Keuangan", href: "/finance", icon: Wallet },
   { name: "Laporan", href: "/reports", icon: FileText },
@@ -56,7 +58,7 @@ export default function Sidebar({ open, onClose }: Props) {
         ${open ? "translate-x-0" : "-translate-x-full"}
         lg:translate-x-0`}
       >
-        <div className="flex h-20 items-center justify-between px-6 border-b border-slate-700">
+        <div className="flex h-20 shrink-0 items-center justify-between px-6 border-b border-slate-700">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-blue-600 p-2">
               <Package size={25} />
@@ -66,6 +68,7 @@ export default function Sidebar({ open, onClose }: Props) {
               <h1 className="text-xl font-bold">
                 StockStore
               </h1>
+
               <p className="text-xs text-slate-400">
                 Inventory Management
               </p>
@@ -89,7 +92,12 @@ export default function Sidebar({ open, onClose }: Props) {
           <div className="space-y-1">
             {menus.map((menu) => {
               const Icon = menu.icon;
-              const active = pathname === menu.href;
+
+              const active =
+                menu.href === "/"
+                  ? pathname === "/"
+                  : pathname === menu.href ||
+                    pathname.startsWith(`${menu.href}/`);
 
               return (
                 <Link
@@ -104,7 +112,8 @@ export default function Sidebar({ open, onClose }: Props) {
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >
-                  <Icon size={19} />
+                  <Icon size={19} className="shrink-0" />
+
                   <span>{menu.name}</span>
                 </Link>
               );
@@ -112,7 +121,7 @@ export default function Sidebar({ open, onClose }: Props) {
           </div>
         </nav>
 
-        <div className="border-t border-slate-700 p-4 text-center">
+        <div className="shrink-0 border-t border-slate-700 p-4 text-center">
           <p className="text-xs text-slate-400">
             StockStore v1.0
           </p>
