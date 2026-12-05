@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,21 +7,18 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// =====================================
+// ENUM
+// =====================================
+
 enum Role {
   ADMIN
   STAFF
 }
 
-enum SalesChannel {
+enum SaleChannel {
   OFFLINE
   SHOPEE
-}
-
-enum StockType {
-  IN
-  OUT
-  ADJUSTMENT
-  RETURN
 }
 
 enum SaleStatus {
@@ -32,23 +28,55 @@ enum SaleStatus {
   RETURNED
 }
 
-// AKUN PENGGUNA
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  RETURN
+}
+
+enum ExpenseCategory {
+  UTILITIES
+  SALARY
+  RENT
+  TRANSPORT
+  PACKAGING
+  INTERNET
+  MAINTENANCE
+  TAX
+  OTHER
+}
+
+enum ExpensePaymentMethod {
+  CASH
+  TRANSFER
+  QRIS
+  OTHER
+}
+
+// =====================================
+// USER
+// =====================================
 
 model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String   @unique
-  password  String
-  role      Role     @default(STAFF)
+  id       Int    @id @default(autoincrement())
+  name     String
+  email    String @unique
+  password String
+  role     Role   @default(STAFF)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   sales     Sale[]
   purchases Purchase[]
   movements StockMovement[]
+  expenses  Expense[]
 }
 
-// KATEGORI BARANG
+// =====================================
+// CATEGORY
+// =====================================
 
 model Category {
   id        Int      @id @default(autoincrement())
@@ -58,39 +86,45 @@ model Category {
   products Product[]
 }
 
-// SATUAN BARANG
+// =====================================
+// UNIT
+// =====================================
 
 model Unit {
-  id   Int    @id @default(autoincrement())
-  name String @unique
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
 
   products     Product[]
   productUnits ProductUnit[]
 }
 
-// DATA BARANG
+// =====================================
+// PRODUCT
+// =====================================
 
 model Product {
-  id           Int      @id @default(autoincrement())
-  sku          String   @unique
-  barcode      String?  @unique
-  name         String
-  description  String?
-  imageUrl     String?
+  id          Int     @id @default(autoincrement())
+  sku         String  @unique
+  barcode     String? @unique
+  name        String
+  description String?
+  imageUrl    String?
 
-  categoryId   Int
-  baseUnitId   Int
+  categoryId Int
+  baseUnitId Int
 
-  stock        Int      @default(0)
-  minimumStock Int      @default(5)
+  stock        Int @default(0)
+  minimumStock Int @default(5)
 
-  costPrice    Decimal  @default(0) @db.Decimal(18, 2)
-  sellingPrice Decimal  @default(0) @db.Decimal(18, 2)
-  shopeePrice  Decimal  @default(0) @db.Decimal(18, 2)
+  costPrice    Decimal @default(0) @db.Decimal(18, 2)
+  sellingPrice Decimal @default(0) @db.Decimal(18, 2)
+  shopeePrice  Decimal @default(0) @db.Decimal(18, 2)
 
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   category Category @relation(fields: [categoryId], references: [id])
   baseUnit Unit     @relation(fields: [baseUnitId], references: [id])
@@ -104,14 +138,20 @@ model Product {
   @@index([categoryId])
 }
 
-// KONVERSI SATUAN
+// =====================================
+// PRODUCT UNIT
+// KONVERSI SATUAN BARANG
+// =====================================
 
 model ProductUnit {
-  id           Int     @id @default(autoincrement())
-  productId    Int
-  unitId       Int
-  conversion   Int
-  barcode      String? @unique
+  id        Int @id @default(autoincrement())
+  productId Int
+  unitId    Int
+
+  conversion Int
+
+  barcode String? @unique
+
   sellingPrice Decimal @default(0) @db.Decimal(18, 2)
   shopeePrice  Decimal @default(0) @db.Decimal(18, 2)
 
@@ -121,30 +161,40 @@ model ProductUnit {
   @@unique([productId, unitId])
 }
 
+// =====================================
 // SUPPLIER
+// =====================================
 
 model Supplier {
-  id        Int      @id @default(autoincrement())
-  name      String
-  phone     String?
-  email     String?
-  address   String?
+  id      Int     @id @default(autoincrement())
+  name    String
+  phone   String?
+  email   String?
+  address String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   purchases Purchase[]
 }
 
-// PEMBELIAN BARANG
+// =====================================
+// PURCHASE
+// PEMBELIAN / BARANG MASUK
+// =====================================
 
 model Purchase {
-  id            Int      @id @default(autoincrement())
-  invoiceNumber String   @unique
-  supplierId    Int
-  userId        Int
-  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
-  notes         String?
-  createdAt     DateTime @default(now())
+  id            Int    @id @default(autoincrement())
+  invoiceNumber String @unique
+
+  supplierId Int
+  userId     Int
+
+  totalAmount Decimal @default(0) @db.Decimal(18, 2)
+
+  notes String?
+
+  createdAt DateTime @default(now())
 
   supplier Supplier @relation(fields: [supplierId], references: [id])
   user     User     @relation(fields: [userId], references: [id])
@@ -152,65 +202,85 @@ model Purchase {
   items PurchaseItem[]
 }
 
+// =====================================
+// PURCHASE ITEM
 // DETAIL PEMBELIAN
+// =====================================
 
 model PurchaseItem {
-  id           Int     @id @default(autoincrement())
-  purchaseId   Int
-  productId    Int
-  unitName     String
+  id         Int @id @default(autoincrement())
+  purchaseId Int
+  productId  Int
+
+  unitName String
+
   quantity     Int
-  conversion   Int     @default(1)
+  conversion   Int @default(1)
   baseQuantity Int
-  price        Decimal @db.Decimal(18, 2)
-  subtotal     Decimal @db.Decimal(18, 2)
+
+  price    Decimal @db.Decimal(18, 2)
+  subtotal Decimal @db.Decimal(18, 2)
 
   purchase Purchase @relation(fields: [purchaseId], references: [id])
   product  Product  @relation(fields: [productId], references: [id])
 }
 
-// PENJUALAN OFFLINE DAN SHOPEE
+// =====================================
+// SALE
+// PENJUALAN TOKO DAN SHOPEE
+// =====================================
 
 model Sale {
-  id            Int          @id @default(autoincrement())
-  invoiceNumber String       @unique
-  orderNumber   String?      @unique
-  channel       SalesChannel @default(OFFLINE)
-  status        SaleStatus   @default(PENDING)
+  id            Int     @id @default(autoincrement())
+  invoiceNumber String  @unique
+  orderNumber   String? @unique
 
-  customerName  String?
-  userId        Int
+  channel SaleChannel @default(OFFLINE)
+  status  SaleStatus  @default(PENDING)
 
-  subtotal      Decimal @default(0) @db.Decimal(18, 2)
-  discount      Decimal @default(0) @db.Decimal(18, 2)
-  adminFee      Decimal @default(0) @db.Decimal(18, 2)
-  serviceFee    Decimal @default(0) @db.Decimal(18, 2)
-  otherFee      Decimal @default(0) @db.Decimal(18, 2)
+  customerName String?
 
-  totalAmount   Decimal @default(0) @db.Decimal(18, 2)
-  totalCost     Decimal @default(0) @db.Decimal(18, 2)
-  netProfit     Decimal @default(0) @db.Decimal(18, 2)
+  userId Int
 
-  notes         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  subtotal Decimal @default(0) @db.Decimal(18, 2)
+  discount Decimal @default(0) @db.Decimal(18, 2)
 
-  user  User       @relation(fields: [userId], references: [id])
+  adminFee   Decimal @default(0) @db.Decimal(18, 2)
+  serviceFee Decimal @default(0) @db.Decimal(18, 2)
+  otherFee   Decimal @default(0) @db.Decimal(18, 2)
+
+  totalAmount Decimal @default(0) @db.Decimal(18, 2)
+  totalCost   Decimal @default(0) @db.Decimal(18, 2)
+  netProfit   Decimal @default(0) @db.Decimal(18, 2)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
   items SaleItem[]
 
   @@index([channel, createdAt])
 }
 
+// =====================================
+// SALE ITEM
 // DETAIL PENJUALAN
+// =====================================
 
 model SaleItem {
-  id           Int     @id @default(autoincrement())
-  saleId       Int
-  productId    Int
-  unitName     String
+  id        Int @id @default(autoincrement())
+  saleId    Int
+  productId Int
+
+  unitName String
+
   quantity     Int
-  conversion   Int     @default(1)
+  conversion   Int @default(1)
   baseQuantity Int
+
   costPrice    Decimal @db.Decimal(18, 2)
   sellingPrice Decimal @db.Decimal(18, 2)
   subtotal     Decimal @db.Decimal(18, 2)
@@ -219,22 +289,61 @@ model SaleItem {
   product Product @relation(fields: [productId], references: [id])
 }
 
-// RIWAYAT PERUBAHAN STOK
+// =====================================
+// STOCK MOVEMENT
+// MUTASI STOK DAN STOCK OPNAME
+// =====================================
 
 model StockMovement {
-  id          Int       @id @default(autoincrement())
-  productId   Int
-  userId      Int
-  type        StockType
+  id        Int @id @default(autoincrement())
+  productId Int
+  userId    Int
+
+  type StockMovementType
+
   quantity    Int
   stockBefore Int
   stockAfter  Int
-  reference   String?
-  notes       String?
-  createdAt   DateTime  @default(now())
+
+  reference String?
+  notes     String?
+
+  createdAt DateTime @default(now())
 
   product Product @relation(fields: [productId], references: [id])
   user    User    @relation(fields: [userId], references: [id])
 
   @@index([productId, createdAt])
+}
+
+// =====================================
+// EXPENSE
+// BIAYA OPERASIONAL TOKO
+// =====================================
+
+model Expense {
+  id    Int    @id @default(autoincrement())
+  title String
+
+  category ExpenseCategory
+
+  amount Decimal @db.Decimal(18, 2)
+
+  paymentMethod ExpensePaymentMethod @default(CASH)
+
+  expenseDate DateTime
+
+  reference String?
+  notes     String?
+
+  userId Int
+
+  user User @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expenseDate])
+  @@index([category, expenseDate])
+  @@index([userId])
 }
