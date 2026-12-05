@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   Truck,
   Wallet,
+  Receipt,
   FileText,
   Settings,
   X,
@@ -78,6 +79,11 @@ const menus = [
     icon: Wallet,
   },
   {
+    name: "Biaya Operasional",
+    href: "/expenses",
+    icon: Receipt,
+  },
+  {
     name: "Laporan",
     href: "/reports",
     icon: FileText,
@@ -113,21 +119,21 @@ export default function Sidebar({
       )}
 
       <aside
-        className={`fixed left-0 top-0 z-50 h-dvh w-64
-        bg-slate-900 text-white transition-transform duration-300
-        flex flex-col
-        ${open ? "translate-x-0" : "-translate-x-full"}
-        lg:translate-x-0`}
+        className={`fixed left-0 top-0 z-50 flex h-dvh w-64 flex-col bg-slate-900 text-white transition-transform duration-300 ${
+          open
+            ? "translate-x-0"
+            : "-translate-x-full"
+        } lg:translate-x-0`}
       >
+
+        {/* LOGO */}
 
         <div className="flex h-20 shrink-0 items-center justify-between border-b border-slate-700 px-6">
 
           <div className="flex items-center gap-3">
 
             <div className="rounded-xl bg-blue-600 p-2">
-
               <Package size={25} />
-
             </div>
 
             <div>
@@ -149,12 +155,12 @@ export default function Sidebar({
             className="lg:hidden"
             aria-label="Tutup menu"
           >
-
             <X size={22} />
-
           </button>
 
         </div>
+
+        {/* MENU */}
 
         <nav className="flex-1 overflow-y-auto p-4">
 
@@ -169,9 +175,7 @@ export default function Sidebar({
 
               const active =
                 menu.href === "/"
-
                   ? pathname === "/"
-
                   : pathname === menu.href ||
                     pathname.startsWith(
                       `${menu.href}/`
@@ -183,13 +187,9 @@ export default function Sidebar({
                   key={menu.href}
                   href={menu.href}
                   onClick={onClose}
-                  className={`flex items-center gap-3
-                  rounded-lg px-4 py-3 text-sm transition-colors
-                  ${
+                  className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm transition-colors ${
                     active
-
                       ? "bg-blue-600 text-white"
-
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >
@@ -199,7 +199,9 @@ export default function Sidebar({
                     className="shrink-0"
                   />
 
-                  <span>{menu.name}</span>
+                  <span>
+                    {menu.name}
+                  </span>
 
                 </Link>
 
@@ -209,6 +211,8 @@ export default function Sidebar({
           </div>
 
         </nav>
+
+        {/* FOOTER */}
 
         <div className="shrink-0 border-t border-slate-700 p-4 text-center">
 
